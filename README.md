@@ -138,22 +138,22 @@ Measured in Postman (`GET http://localhost:5000/api/v1/hubs`):
 
 | Run | X-Cache: MISS (ms) | X-Cache: HIT (ms) |
 |---|---|---|
-| 1 | 14 | 3 |
+| 1 | 6 | 3 |
 | 2 | 8 | 4 |
 | 3 | 11 | 4 |
-| **Average** | **11.00** | **3.67** |
+| **Average** | **8.33** | **3.67** |
 
 Each MISS was forced by calling `PATCH /hubs/:id` (which deletes the cache key) before the GET; the three HITs were sent back-to-back within the 60 s TTL.
 
-**Interpretation:** cache HITs averaged 3.67 ms vs 11.00 ms for MISSes, so serving hubs from memory is about **3× faster (≈67% less time)** because it skips the MongoDB query entirely. The gap would grow with more hubs, a remote database, or heavier traffic.
+**Interpretation:** cache HITs averaged 3.67 ms vs 8.33 ms for MISSes, so serving hubs from memory is about **2.3× faster (≈56% less time)** because it skips the MongoDB query entirely. The gap would grow with more hubs, a remote database, or heavier traffic.
 
 ### (c) Event-driven background work
 `events/parcelEvents.js` defines `class ParcelEvents extends EventEmitter` and exports one shared instance. After a parcel is saved, `POST /parcels` emits `parcel-booked` with `{ trackingId, destinationCity, email }` and immediately sends the 201. `listeners/notificationListener.js` (registered once in `server.js`) simulates a 2-second SMS, logs `[NOTIFY] start` and `[NOTIFY] done` with timestamps, and catches its own errors. Console evidence – the POST is logged ~2 s **before** the notification finishes:
 
 ```
-[NOTIFY] start 2026-12-08T08:02:30.845Z - sending SMS for SP1796716950843868 to evt...@mail.com
-[POST] [/api/v1/parcels] [201] [5.38 ms]
-[NOTIFY] done  2026-12-08T08:02:32.854Z - SMS sent: parcel SP1796716950843868 to Pune is booked
+[NOTIFY] start 2026-12-08T08:41:53.797Z - sending SMS for SP1796719313789553 to customer1@swiftparcel.com
+[POST] [/api/v1/parcels] [201] [17.50 ms]
+[NOTIFY] done  2026-12-08T08:41:55.799Z - SMS sent: parcel SP1796719313789553 to Pune is booked
 ```
 
 ### (d) Scaling to 3 instances behind a load balancer
