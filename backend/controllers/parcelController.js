@@ -1,6 +1,8 @@
 const Parcel = require('../models/Parcel');
 const Hub = require('../models/Hub');
+const Customer = require('../models/Customer');
 const calculateCharge = require('../utils/calculateCharge');
+const parcelEvents = require('../events/parcelEvents');
 
 // Allowed forward-only status flow
 const NEXT_STATUS = {
@@ -42,6 +44,14 @@ async function createParcel(req, res) {
     weightKg,
     serviceType,
     charge,
+  });
+
+  // Background work: emit an event and respond immediately - the 201 does NOT wait for the SMS
+  const customer = await Customer.findById(req.user.id).select('email');
+  parcelEvents.emit('parcel-booked', {
+    trackingId: parcel.trackingId,
+    destinationCity: parcel.destinationCity,
+    email: customer ? customer.email : 'unknown',
   });
 
   res.status(201).json({ success: true, message: 'Parcel booked successfully', parcel });
