@@ -138,12 +138,14 @@ Measured in Postman (`GET http://localhost:5000/api/v1/hubs`):
 
 | Run | X-Cache: MISS (ms) | X-Cache: HIT (ms) |
 |---|---|---|
-| 1 | _TBD_ | _TBD_ |
-| 2 | _TBD_ | _TBD_ |
-| 3 | _TBD_ | _TBD_ |
-| **Average** | _TBD_ | _TBD_ |
+| 1 | 14 | 3 |
+| 2 | 8 | 4 |
+| 3 | 11 | 4 |
+| **Average** | **11.00** | **3.67** |
 
-**Interpretation:** _TBD after measurement._
+Each MISS was forced by calling `PATCH /hubs/:id` (which deletes the cache key) before the GET; the three HITs were sent back-to-back within the 60 s TTL.
+
+**Interpretation:** cache HITs averaged 3.67 ms vs 11.00 ms for MISSes, so serving hubs from memory is about **3× faster (≈67% less time)** because it skips the MongoDB query entirely. The gap would grow with more hubs, a remote database, or heavier traffic.
 
 ### (c) Event-driven background work
 `events/parcelEvents.js` defines `class ParcelEvents extends EventEmitter` and exports one shared instance. After a parcel is saved, `POST /parcels` emits `parcel-booked` with `{ trackingId, destinationCity, email }` and immediately sends the 201. `listeners/notificationListener.js` (registered once in `server.js`) simulates a 2-second SMS, logs `[NOTIFY] start` and `[NOTIFY] done` with timestamps, and catches its own errors. Console evidence – the POST is logged ~2 s **before** the notification finishes:
