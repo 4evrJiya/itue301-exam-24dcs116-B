@@ -114,6 +114,27 @@ npm run dev                 # http://localhost:5173
 ### Richardson Maturity Model
 **Level 2.** The API exposes separate resources (`/auth`, `/hubs`, `/parcels`, `/parcels/:id/...`) and uses the proper HTTP verbs (GET, POST, PATCH) with meaningful status codes (200, 201, 400, 401, 403, 404, 409, 500). It is not Level 3 because responses do not include hypermedia links (HATEOAS) to the next possible actions.
 
+### Task 3 – API test results
+All 8 endpoints and their error paths were tested with the Postman collection in [`docs/`](docs/SwiftParcel.postman_collection.json) (31/31 checks passed). Response times are from the Postman screenshots in the report.
+
+| Request | Expected | Actual | Time |
+|---|---|---|---|
+| POST /auth/register (new email) | 201 | 201 | – |
+| POST /auth/register (same email again) | 409 | 409 | 7 ms |
+| POST /auth/login (wrong password) | 401 | 401 | – |
+| POST /parcels (2 kg express, customer) | 201, charge 135 | 201, charge 135 | 21 ms |
+| POST /parcels (weightKg 50) | 400 ValidationError | 400 | 9 ms |
+| POST /parcels (invalid body) | 400 validateParcel | 400 | – |
+| POST /parcels (non-operational hub) | 400 | 400 | – |
+| POST /parcels (as agent) | 403 | 403 | – |
+| GET /parcels/my (no token) | 401 | 401 | – |
+| PATCH /parcels/:id/status (skip to delivered) | 400 | 400 | – |
+| PATCH /parcels/:id/cancel (non-owner) | 403 | 403 | – |
+| PATCH /parcels/:id/cancel (in-transit parcel) | 400 | 400 | – |
+| PATCH /parcels/abc123/cancel (bad ObjectId) | 400 CastError | 400 | – |
+| PATCH /hubs/:id (as customer) | 403 | 403 | – |
+| GET /api/v1/unknown | 404 | 404 | – |
+
 ---
 
 ## Task 2 – Lazy loading & bundle size
@@ -143,9 +164,9 @@ Measured in Postman (`GET http://localhost:5000/api/v1/hubs`):
 | 3 | 11 | 4 |
 | **Average** | **8.33** | **3.67** |
 
-Each MISS was forced by calling `PATCH /hubs/:id` (which deletes the cache key) before the GET; the three HITs were sent back-to-back within the 60 s TTL.
+_(Each MISS was forced with `PATCH /hubs/:id`, which deletes the cache key; the HITs were sent within the 60 s TTL.)_
 
-**Interpretation:** cache HITs averaged 3.67 ms vs 8.33 ms for MISSes, so serving hubs from memory is about **2.3× faster (≈56% less time)** because it skips the MongoDB query entirely. The gap would grow with more hubs, a remote database, or heavier traffic.
+**Interpretation:** cache HITs averaged 3.67 ms versus 8.33 ms for MISSes, so serving hubs from node-cache is about 2.3× faster because it skips the MongoDB query entirely.
 
 ### (c) Event-driven background work
 `events/parcelEvents.js` defines `class ParcelEvents extends EventEmitter` and exports one shared instance. After a parcel is saved, `POST /parcels` emits `parcel-booked` with `{ trackingId, destinationCity, email }` and immediately sends the 201. `listeners/notificationListener.js` (registered once in `server.js`) simulates a 2-second SMS, logs `[NOTIFY] start` and `[NOTIFY] done` with timestamps, and catches its own errors. Console evidence – the POST is logged ~2 s **before** the notification finishes:
@@ -157,4 +178,6 @@ Each MISS was forced by calling `PATCH /hubs/:id` (which deletes the cache key) 
 ```
 
 ### (d) Scaling to 3 instances behind a load balancer
-With 3 instances, each process would have its **own** node-cache, so a `PATCH /hubs/:id` on instance A clears only A's cache while B and C keep serving stale hubs for up to 60 s. The in-process EventEmitter would also only reach listeners in the same process, and a booked parcel's notification is lost if that instance crashes or restarts before it finishes. To keep the API servers **stateless** (any instance can handle any request), move shared state out of the process: use **Redis** as a shared cache (one place to invalidate), and replace the EventEmitter with a **message queue** such as RabbitMQ, Redis Streams/BullMQ or Kafka, consumed by separate worker processes with retries. JWT auth is already stateless, so it needs no change.
+1. **node-cache breaks:** each of the 3 instances has its own cache, so `PATCH /hubs/:id` on one instance clears only that copy and the others serve stale hubs for up to 60 s. **Replace with Redis** as one shared cache.
+2. **EventEmitter breaks:** events reach only listeners in the same process and are lost if that instance crashes or restarts mid-notification. **Replace with a message queue** (RabbitMQ / BullMQ on Redis / Kafka) processed by separate workers with retries.
+3. **Stateless design:** moving cache and events out of the process leaves every API instance stateless, so the load balancer can send any request to any instance (JWT auth is already stateless).

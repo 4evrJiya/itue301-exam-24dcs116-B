@@ -4,7 +4,7 @@ const STATUS_COLORS = {
   'in-transit': '#d97706',
   'out-for-delivery': '#7c3aed',
   delivered: '#16a34a',
-  cancelled: '#dc2626',
+  cancelled: '#6b7280',
 };
 
 // Reusable card, fully driven by props

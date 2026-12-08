@@ -117,7 +117,7 @@ function BookParcelPage() {
         </label>
 
         <p className="estimate">
-          Estimated charge: <strong>₹{estimatedCharge}</strong>
+          <strong>Estimated charge: ₹{estimatedCharge}</strong>
         </p>
 
         {error && <p className="message error">{error}</p>}
